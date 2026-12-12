@@ -1,0 +1,174 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function hasUserDoc() {
+      return signedIn() && exists(userPath(request.auth.uid));
+    }
+    function me() {
+      return get(userPath(request.auth.uid)).data;
+    }
+    function myCompanyId() {
+      return me().companyId;
+    }
+    function myRole() {
+      return me().role;
+    }
+    function isPlatformOwner() {
+      return hasUserDoc() && me().isPlatformOwner == true;
+    }
+    function inCompany(cid) {
+      return hasUserDoc() && me().companyId == cid;
+    }
+    function roleIs(roles) {
+      return hasUserDoc() && myRole() in roles;
+    }
+    function companyAdminOrOwner() {
+      return isPlatformOwner() || roleIs(['admin', 'manager']);
+    }
+    function companyAdminOnly() {
+      return isPlatformOwner() || roleIs(['admin']);
+    }
+    function keepsCompany() {
+      return request.resource.data.companyId == resource.data.companyId;
+    }
+
+    // ---------- tenant directory ----------
+    match /companies/{cid} {
+      // owner sees every company; a member sees only their own company record
+      allow read: if isPlatformOwner() || inCompany(cid);
+      allow create, delete: if isPlatformOwner();
+      allow update: if isPlatformOwner()
+        || (inCompany(cid) && roleIs(['admin'])
+            && request.resource.data.active == resource.data.active
+            && request.resource.data.ownerEmail == resource.data.ownerEmail);
+    }
+
+    // ---------- users (doc id === firebase uid) ----------
+    match /users/{uid} {
+      allow read: if isPlatformOwner()
+        || (signedIn() && uid == request.auth.uid)
+        || (companyAdminOrOwner() && resource.data.companyId == myCompanyId());
+      allow create: if isPlatformOwner()
+        || (companyAdminOrOwner()
+            && request.resource.data.companyId == myCompanyId()
+            && request.resource.data.authUid == uid
+            && request.resource.data.isPlatformOwner != true
+            && (request.resource.data.role != 'admin' || roleIs(['admin'])));
+      allow update: if isPlatformOwner()
+        || (companyAdminOrOwner()
+            && keepsCompany()
+            && resource.data.isPlatformOwner != true
+            && request.resource.data.isPlatformOwner == resource.data.isPlatformOwner
+            && (request.resource.data.role != 'admin' || roleIs(['admin'])));
+      allow delete: if isPlatformOwner()
+        || (roleIs(['admin']) && resource.data.companyId == myCompanyId()
+            && resource.data.isPlatformOwner != true);
+    }
+
+    // ---------- per-company settings & counters (doc id === companyId) ----------
+    match /settings/{cid} {
+      allow read: if isPlatformOwner() || inCompany(cid);
+      allow create, update: if isPlatformOwner() || (inCompany(cid) && roleIs(['admin']));
+      allow delete: if isPlatformOwner();
+    }
+    match /counters/{cid} {
+      allow read: if isPlatformOwner() || inCompany(cid);
+      allow create, update: if isPlatformOwner() || inCompany(cid);
+      allow delete: if isPlatformOwner();
+    }
+
+    // ---------- business data (flat collections, companyId on every doc) ----------
+    match /sales/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /invoices/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /receipts/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /meetings/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee','broker']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee','broker']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /attendance/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /employees/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /payroll/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /expenses/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /taxes/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /developers/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+
+    match /deals/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /payouts/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+    match /cheques/{docId} {
+      allow read: if isPlatformOwner() || (inCompany(resource.data.companyId));
+      allow create: if isPlatformOwner() || (inCompany(request.resource.data.companyId) && roleIs(['admin','manager','employee']));
+      allow update: if isPlatformOwner() || (inCompany(resource.data.companyId) && keepsCompany() && roleIs(['admin','manager','employee']));
+      allow delete: if isPlatformOwner() || (inCompany(resource.data.companyId) && roleIs(['admin','manager']));
+    }
+
+    // everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
