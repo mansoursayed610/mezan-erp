@@ -1,4 +1,4 @@
-const CACHE="mezan-shell-1797118400";
+const CACHE="mezan-shell-1797118700";
 self.addEventListener("install",function(e){ self.skipWaiting(); });
 self.addEventListener("activate",function(e){
   e.waitUntil((async function(){
@@ -24,3 +24,4 @@ self.addEventListener("fetch",function(e){
     return m||fetch(req).then(function(r){ var c=r.clone(); caches.open(CACHE).then(function(x){ x.put(req,c); }); return r; });
   }));
 });
+
