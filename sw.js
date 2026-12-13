@@ -1,4 +1,4 @@
-const CACHE="mezan-shell-1797119500";
+const CACHE="mezan-shell-1797119600";
 self.addEventListener("install",function(e){ self.skipWaiting(); });
 self.addEventListener("activate",function(e){
   e.waitUntil((async function(){
